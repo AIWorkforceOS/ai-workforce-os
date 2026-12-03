@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Card } from '@/components/ui/dashboard-ui'
 
 type Status = 'open' | 'connecting' | 'close' | 'not_configured' | 'error' | 'loading'
+type MetaSignupConfig = { appId: string; configId: string; graphVersion: string }
 
 declare global {
   interface Window {
@@ -49,6 +50,7 @@ export function WhatsAppConnection({
   const [busy, setBusy] = useState(false)
   const [provider, setProvider] = useState<'evolution' | 'meta_cloud'>('evolution')
   const [connectAttempted, setConnectAttempted] = useState(false)
+  const [metaSignupConfig, setMetaSignupConfig] = useState<MetaSignupConfig | null>(null)
   // Achado real (2026-09-18): "conectado" no WhatsApp não significa que as
   // mensagens chegam até nós — o webhook (que avisa a gente de mensagem
   // nova) pode falhar em silêncio (ver ensureWebhookConfigured em
@@ -84,24 +86,8 @@ export function WhatsAppConnection({
     setBusy(true)
     setError(null)
     try {
-      const configResponse = await fetch(`/api/units/${unitId}/whatsapp/meta/config`)
-      const config = await configResponse.json()
-      if (!configResponse.ok) throw new Error(config.error || 'Conexão oficial indisponível.')
-
-      if (!document.getElementById('facebook-jssdk')) {
-        const script = document.createElement('script')
-        script.id = 'facebook-jssdk'
-        script.src = 'https://connect.facebook.net/pt_BR/sdk.js'
-        script.async = true
-        script.defer = true
-        document.body.appendChild(script)
-        await new Promise<void>((resolve, reject) => {
-          script.onload = () => resolve()
-          script.onerror = () => reject(new Error('Não foi possível carregar a conexão segura da Meta.'))
-        })
-      }
-      if (!window.FB) throw new Error('A conexão segura da Meta não carregou. Tente novamente.')
-      window.FB.init({ appId: config.appId, autoLogAppEvents: true, xfbml: true, version: config.graphVersion })
+      const config = metaSignupConfig
+      if (!config || !window.FB) throw new Error('A conexão segura da Meta ainda está carregando. Aguarde alguns segundos e tente novamente.')
 
       let signupData: { wabaId: string; phoneNumberId: string } | null = null
       let resolveSignupData: ((data: { wabaId: string; phoneNumberId: string }) => void) | null = null
@@ -162,6 +148,59 @@ export function WhatsAppConnection({
       if (pollRef.current) clearInterval(pollRef.current)
     }
   }, [unitId, agentType])
+
+  useEffect(() => {
+    let cancelled = false
+    let timeout: ReturnType<typeof setTimeout> | null = null
+
+    async function prepareMetaSignup() {
+      try {
+        const response = await fetch(`/api/units/${unitId}/whatsapp/meta/config`)
+        const config = await response.json() as MetaSignupConfig & { error?: string }
+        if (!response.ok) throw new Error(config.error || 'Conexão oficial indisponível.')
+
+        if (!window.FB) {
+          let script = document.getElementById('facebook-jssdk') as HTMLScriptElement | null
+          if (!script) {
+            script = document.createElement('script')
+            script.id = 'facebook-jssdk'
+            script.src = 'https://connect.facebook.net/pt_BR/sdk.js'
+            script.async = true
+            script.defer = true
+            document.body.appendChild(script)
+          }
+          await new Promise<void>((resolve, reject) => {
+            if (window.FB) return resolve()
+            const loaded = () => { cleanup(); resolve() }
+            const failed = () => { cleanup(); reject(new Error('Não foi possível carregar a conexão segura da Meta.')) }
+            const cleanup = () => {
+              script?.removeEventListener('load', loaded)
+              script?.removeEventListener('error', failed)
+              if (timeout) clearTimeout(timeout)
+            }
+            script?.addEventListener('load', loaded, { once: true })
+            script?.addEventListener('error', failed, { once: true })
+            timeout = setTimeout(() => {
+              cleanup()
+              reject(new Error('A conexão segura da Meta demorou demais para carregar. Recarregue a página.'))
+            }, 15_000)
+          })
+        }
+
+        if (!window.FB) throw new Error('A conexão segura da Meta não carregou. Recarregue a página.')
+        window.FB.init({ appId: config.appId, autoLogAppEvents: true, xfbml: true, version: config.graphVersion })
+        if (!cancelled) setMetaSignupConfig(config)
+      } catch (prepareError) {
+        if (!cancelled) setError(prepareError instanceof Error ? prepareError.message : 'Conexão oficial indisponível.')
+      }
+    }
+
+    void prepareMetaSignup()
+    return () => {
+      cancelled = true
+      if (timeout) clearTimeout(timeout)
+    }
+  }, [unitId])
 
   function startPolling() {
     if (pollRef.current) clearInterval(pollRef.current)
@@ -312,11 +351,11 @@ export function WhatsAppConnection({
         {status !== 'open' && (
           <button
             onClick={handleOfficialConnect}
-            disabled={busy}
+            disabled={busy || !metaSignupConfig}
             className="rounded-xl px-4 py-2 text-sm font-bold text-white transition-all hover:scale-[1.02] disabled:opacity-50"
             style={{ background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)' }}
           >
-            {busy ? 'Abrindo Meta...' : 'Conectar WhatsApp oficial'}
+            {busy ? 'Abrindo Meta...' : metaSignupConfig ? 'Conectar WhatsApp oficial' : 'Preparando conexão oficial...'}
           </button>
         )}
         {status !== 'open' && status !== 'not_configured' && (
