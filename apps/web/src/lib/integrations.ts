@@ -148,6 +148,18 @@ export function getIntegrationsConfigStatus(): IntegrationConfigStatus[] {
       testable: false,
     },
     {
+      key: 'meta_whatsapp',
+      label: 'WhatsApp oficial da Meta (atendimento receptivo)',
+      configured:
+        has('META_APP_ID') &&
+        (has('META_WHATSAPP_APP_SECRET') || has('META_APP_SECRET')) &&
+        has('META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID') &&
+        (has('META_WHATSAPP_WEBHOOK_VERIFY_TOKEN') || has('META_WHATSAPP_VERIFY_TOKEN')) &&
+        has('META_CREDENTIALS_ENCRYPTION_KEY'),
+      detail: 'Embedded Signup + Cloud API. Somente respostas após mensagem do cliente; campanhas e templates pagos não são usados. Envs: META_APP_ID + META_APP_SECRET + META_WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID + META_WHATSAPP_WEBHOOK_VERIFY_TOKEN + META_CREDENTIALS_ENCRYPTION_KEY',
+      testable: false,
+    },
+    {
       key: 'google_ads',
       label: 'Google Ads (Traffic Specialist)',
       configured: has('GOOGLE_ADS_DEVELOPER_TOKEN') && has('GOOGLE_ADS_CLIENT_ID') && has('GOOGLE_ADS_CLIENT_SECRET'),

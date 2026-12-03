@@ -5,6 +5,15 @@ import { Card } from '@/components/ui/dashboard-ui'
 
 type Status = 'open' | 'connecting' | 'close' | 'not_configured' | 'error' | 'loading'
 
+declare global {
+  interface Window {
+    FB?: {
+      init: (options: Record<string, unknown>) => void
+      login: (callback: (response: { authResponse?: { code?: string } }) => void, options: Record<string, unknown>) => void
+    }
+  }
+}
+
 const STATUS_LABEL: Record<Status, string> = {
   open: 'Conectado',
   connecting: 'Conectando...',
@@ -38,6 +47,7 @@ export function WhatsAppConnection({
   const [qrCode, setQrCode] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [provider, setProvider] = useState<'evolution' | 'meta_cloud'>('evolution')
   const [connectAttempted, setConnectAttempted] = useState(false)
   // Achado real (2026-09-18): "conectado" no WhatsApp não significa que as
   // mensagens chegam até nós — o webhook (que avisa a gente de mensagem
@@ -59,6 +69,7 @@ export function WhatsAppConnection({
         return data.status as Status
       }
       setStatus(data.status as Status)
+      setProvider(data.provider === 'meta_cloud' ? 'meta_cloud' : 'evolution')
       setWebhookOk(typeof data.webhookOk === 'boolean' ? data.webhookOk : null)
       setError(null)
       return data.status as Status
@@ -66,6 +77,82 @@ export function WhatsAppConnection({
       setStatus('error')
       setError('Não foi possível verificar o status.')
       return 'error'
+    }
+  }
+
+  async function handleOfficialConnect() {
+    setBusy(true)
+    setError(null)
+    try {
+      const configResponse = await fetch(`/api/units/${unitId}/whatsapp/meta/config`)
+      const config = await configResponse.json()
+      if (!configResponse.ok) throw new Error(config.error || 'Conexão oficial indisponível.')
+
+      if (!document.getElementById('facebook-jssdk')) {
+        const script = document.createElement('script')
+        script.id = 'facebook-jssdk'
+        script.src = 'https://connect.facebook.net/pt_BR/sdk.js'
+        script.async = true
+        script.defer = true
+        document.body.appendChild(script)
+        await new Promise<void>((resolve, reject) => {
+          script.onload = () => resolve()
+          script.onerror = () => reject(new Error('Não foi possível carregar a conexão segura da Meta.'))
+        })
+      }
+      if (!window.FB) throw new Error('A conexão segura da Meta não carregou. Tente novamente.')
+      window.FB.init({ appId: config.appId, autoLogAppEvents: true, xfbml: true, version: config.graphVersion })
+
+      let signupData: { wabaId: string; phoneNumberId: string } | null = null
+      let resolveSignupData: ((data: { wabaId: string; phoneNumberId: string }) => void) | null = null
+      const signupDataPromise = new Promise<{ wabaId: string; phoneNumberId: string }>((resolve) => {
+        resolveSignupData = resolve
+      })
+      const sessionHandler = (event: MessageEvent) => {
+        if (!['https://www.facebook.com', 'https://web.facebook.com'].includes(event.origin)) return
+        try {
+          const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
+          if (data?.type === 'WA_EMBEDDED_SIGNUP' && data?.event === 'FINISH') {
+            signupData = { wabaId: data.data.waba_id, phoneNumberId: data.data.phone_number_id }
+            resolveSignupData?.(signupData)
+          }
+        } catch { /* mensagens alheias ao Embedded Signup são ignoradas */ }
+      }
+      window.addEventListener('message', sessionHandler)
+
+      window.FB.login(async (response) => {
+        window.removeEventListener('message', sessionHandler)
+        try {
+          const code = response.authResponse?.code
+          if (!code) throw new Error('A autorização não foi concluída na Meta.')
+          const completedSignup = signupData || await Promise.race([
+            signupDataPromise,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+          ])
+          if (!completedSignup) throw new Error('A Meta não devolveu os dados do número selecionado. Tente novamente.')
+          const complete = await fetch(`/api/units/${unitId}/whatsapp/meta/complete`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, ...completedSignup }),
+          })
+          const result = await complete.json()
+          if (!complete.ok) throw new Error(result.error || 'Não foi possível concluir a conexão oficial.')
+          setProvider('meta_cloud')
+          setStatus('open')
+          setError(null)
+        } catch (callbackError) {
+          setError(callbackError instanceof Error ? callbackError.message : 'Não foi possível concluir a conexão oficial.')
+        } finally {
+          setBusy(false)
+        }
+      }, {
+        config_id: config.configId,
+        response_type: 'code',
+        override_default_response_type: true,
+        extras: { sessionInfoVersion: '3', featureType: 'whatsapp_business_app_onboarding' },
+      })
+    } catch (connectError) {
+      setError(connectError instanceof Error ? connectError.message : 'Não foi possível iniciar a conexão oficial.')
+      setBusy(false)
     }
   }
 
@@ -182,7 +269,9 @@ export function WhatsAppConnection({
         <div>
           <h2 className="text-sm font-bold text-white">{label ? `WhatsApp · ${label}` : 'WhatsApp compartilhado da unidade'}</h2>
           <p className="mt-1 text-sm text-slate-400">
-            {label
+            {provider === 'meta_cloud'
+              ? 'Canal oficial da Meta: recebe mensagens e responde clientes. Campanhas, prospecção e modelos pagos ficam bloqueados.'
+              : label
               ? `Conecte o número deste funcionário escaneando um QR code — igual ao WhatsApp Web. Use um número diferente do dos outros funcionários desta unidade.`
               : 'Conecte um único número da empresa. A triagem do Alizo direciona cada conversa ao funcionário digital responsável.'}
           </p>
@@ -220,6 +309,16 @@ export function WhatsAppConnection({
       )}
 
       <div className="flex gap-3">
+        {status !== 'open' && (
+          <button
+            onClick={handleOfficialConnect}
+            disabled={busy}
+            className="rounded-xl px-4 py-2 text-sm font-bold text-white transition-all hover:scale-[1.02] disabled:opacity-50"
+            style={{ background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)' }}
+          >
+            {busy ? 'Abrindo Meta...' : 'Conectar WhatsApp oficial'}
+          </button>
+        )}
         {status !== 'open' && status !== 'not_configured' && (
           <button
             onClick={handleConnect}
@@ -227,7 +326,7 @@ export function WhatsAppConnection({
             className="rounded-xl px-4 py-2 text-sm font-bold text-white transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
             style={{ background: 'linear-gradient(135deg, #06b6d4 0%, #4361ee 100%)', boxShadow: '0 4px 14px rgba(6,182,212,0.3)' }}
           >
-            {busy ? 'Gerando QR Code...' : 'Conectar'}
+            {busy ? 'Gerando QR Code...' : 'Usar conexão por QR (alternativa)'}
           </button>
         )}
         {connectAttempted && status !== 'open' && (

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { downloadMetaWhatsappMedia, getMetaWhatsappConfig } from '@/lib/meta-whatsapp'
+import { downloadMetaWhatsappMedia, getMetaWhatsappConfig, openMetaServiceWindow } from '@/lib/meta-whatsapp'
 import { getMessagingChannel } from '@/lib/channels/messaging-channel'
 import { normalizePhone, routeInboundMessage } from '@/lib/inbound-router'
 import { generateStructuredReplyFromImage, getOpenAIApiKey, transcribeAudio } from '@/lib/openai'
@@ -36,7 +36,7 @@ type MetaWebhook = { entry?: Array<{ changes?: MetaChange[] }> }
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 function verifySignature(rawBody: string, signature: string | null): boolean {
-  const secret = process.env.META_WHATSAPP_APP_SECRET?.trim()
+  const secret = (process.env.META_WHATSAPP_APP_SECRET || process.env.META_APP_SECRET)?.trim()
   if (!secret || !signature?.startsWith('sha256=')) return false
   const expected = `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`
   const left = Buffer.from(expected)
@@ -130,11 +130,14 @@ async function processMessage(
   }
 
   try {
+    const incomingPhone = normalizePhone(message.from)
+    if (!incomingPhone) return
+    const inboundAt = message.timestamp ? new Date(Number(message.timestamp) * 1000) : new Date()
+    await openMetaServiceWindow(supabase, unit.id, incomingPhone, inboundAt)
     const resolved = await resolveText(unit, message)
     if (!resolved) {
       if (message.type === 'audio' || message.type === 'image') {
-        const incomingPhone = normalizePhone(message.from)
-        const channel = getMessagingChannel(unit)
+        const channel = getMessagingChannel(unit, supabase)
         if (channel && incomingPhone) {
           const locale = unitDefaultLocale(unit)
           const fallback = message.type === 'audio'
@@ -153,13 +156,11 @@ async function processMessage(
       supabase,
       unit,
       channel: 'whatsapp',
-      incomingPhone: normalizePhone(message.from),
+      incomingPhone,
       incomingEmail: null,
       text: resolved.text,
       externalMessageId: message.id ?? null,
-      sentAt: message.timestamp
-        ? new Date(Number(message.timestamp) * 1000).toISOString()
-        : new Date().toISOString(),
+      sentAt: inboundAt.toISOString(),
       wasAudioMessage: resolved.wasAudio,
     })
   } catch (error) {
@@ -176,7 +177,8 @@ export async function GET(request: Request) {
   const mode = url.searchParams.get('hub.mode')
   const token = url.searchParams.get('hub.verify_token')
   const challenge = url.searchParams.get('hub.challenge')
-  if (mode === 'subscribe' && token && token === process.env.META_WHATSAPP_VERIFY_TOKEN && challenge) {
+  const expected = process.env.META_WHATSAPP_WEBHOOK_VERIFY_TOKEN || process.env.META_WHATSAPP_VERIFY_TOKEN
+  if (mode === 'subscribe' && token && token === expected && challenge) {
     return new NextResponse(challenge, { status: 200 })
   }
   return NextResponse.json({ error: 'Verificação recusada.' }, { status: 403 })

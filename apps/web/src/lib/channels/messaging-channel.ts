@@ -16,6 +16,7 @@ import { getOpenAIApiKey, synthesizeSpeech } from '@/lib/openai'
 import { logOpenAITtsUsage } from '@/lib/api-usage'
 import { logSystemEvent } from '@/lib/system-events'
 import {
+  assertMetaServiceWindow,
   getMetaWhatsappConfig,
   sendMetaWhatsappAudio,
   sendMetaWhatsappDocument,
@@ -172,6 +173,7 @@ class MetaWhatsAppChannel implements MessagingChannel {
   ) {}
 
   async sendMessage(phone: string, text: string, context?: SendContext): Promise<void> {
+    await assertMetaServiceWindow(this.supabase, this.unit.id, phone)
     let sentAsVoice = false
     if (context?.voiceReply) sentAsVoice = await this.trySendVoice(phone, text)
     if (!sentAsVoice) {

@@ -68,9 +68,12 @@ export type Unit = {
   evolution_instance_name: string | null
   /** economy = QR/Evolution; official_requested = aguardando onboarding Meta; official = Cloud API ativa. */
   whatsapp_connection_mode?: WhatsappConnectionMode
-  /** Identificadores da Meta Cloud API. O token nunca é persistido no banco. */
+  /** Identificadores da Meta Cloud API. */
   meta_whatsapp_phone_number_id?: string | null
   meta_whatsapp_waba_id?: string | null
+  meta_whatsapp_display_phone?: string | null
+  /** Credencial BISU cifrada com AES-GCM; só é decifrada no servidor. */
+  meta_whatsapp_access_token_encrypted?: string | null
   /** Canal de mensagens escolhido pela unidade. Null = padrão histórico (whatsapp). */
   messaging_channel: MessagingChannelType | null
   twilio_account_sid: string | null

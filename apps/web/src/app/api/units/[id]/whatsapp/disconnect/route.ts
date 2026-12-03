@@ -21,6 +21,19 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   }
   const unitRow = unit as Unit
 
+  if (unitRow.whatsapp_connection_mode === 'official') {
+    const { error } = await supabase.from('units').update({
+      whatsapp_connection_mode: 'economy',
+      meta_whatsapp_waba_id: null,
+      meta_whatsapp_phone_number_id: null,
+      meta_whatsapp_display_phone: null,
+      meta_whatsapp_access_token_encrypted: null,
+      whatsapp_phone: null,
+    }).eq('id', id)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
   const channel = legacyWhatsappChannel(supabase, unitRow)
 
   if (!channel) {
