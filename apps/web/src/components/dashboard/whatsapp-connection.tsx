@@ -106,30 +106,32 @@ export function WhatsAppConnection({
       }
       window.addEventListener('message', sessionHandler)
 
-      window.FB.login(async (response) => {
+      window.FB.login((response) => {
         window.removeEventListener('message', sessionHandler)
-        try {
-          const code = response.authResponse?.code
-          if (!code) throw new Error('A autorização não foi concluída na Meta.')
-          const completedSignup = signupData || await Promise.race([
-            signupDataPromise,
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
-          ])
-          if (!completedSignup) throw new Error('A Meta não devolveu os dados do número selecionado. Tente novamente.')
-          const complete = await fetch(`/api/units/${unitId}/whatsapp/meta/complete`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, ...completedSignup }),
-          })
-          const result = await complete.json()
-          if (!complete.ok) throw new Error(result.error || 'Não foi possível concluir a conexão oficial.')
-          setProvider('meta_cloud')
-          setStatus('open')
-          setError(null)
-        } catch (callbackError) {
-          setError(callbackError instanceof Error ? callbackError.message : 'Não foi possível concluir a conexão oficial.')
-        } finally {
-          setBusy(false)
-        }
+        void (async () => {
+          try {
+            const code = response.authResponse?.code
+            if (!code) throw new Error('A autorização não foi concluída na Meta.')
+            const completedSignup = signupData || await Promise.race([
+              signupDataPromise,
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+            ])
+            if (!completedSignup) throw new Error('A Meta não devolveu os dados do número selecionado. Tente novamente.')
+            const complete = await fetch(`/api/units/${unitId}/whatsapp/meta/complete`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code, ...completedSignup }),
+            })
+            const result = await complete.json()
+            if (!complete.ok) throw new Error(result.error || 'Não foi possível concluir a conexão oficial.')
+            setProvider('meta_cloud')
+            setStatus('open')
+            setError(null)
+          } catch (callbackError) {
+            setError(callbackError instanceof Error ? callbackError.message : 'Não foi possível concluir a conexão oficial.')
+          } finally {
+            setBusy(false)
+          }
+        })()
       }, {
         config_id: config.configId,
         response_type: 'code',
