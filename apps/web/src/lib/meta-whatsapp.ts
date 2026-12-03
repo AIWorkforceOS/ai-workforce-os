@@ -85,15 +85,25 @@ export async function exchangeEmbeddedSignupCode(code: string): Promise<string> 
   return body.access_token
 }
 
-export async function validateEmbeddedSignup(params: { temporaryToken: string; wabaId: string; phoneNumberId: string }) {
-  const phone = await graphJson<{ id: string; display_phone_number?: string; verified_name?: string; status?: string }>(
-    `${params.phoneNumberId}?fields=id,display_phone_number,verified_name,status`, params.temporaryToken,
+export async function validateEmbeddedSignup(params: {
+  temporaryToken: string
+  wabaId: string
+  phoneNumberId?: string
+  expectedPhone?: string | null
+}) {
+  type Phone = { id: string; display_phone_number?: string; verified_name?: string; status?: string }
+  const numbers = await graphJson<{ data?: Phone[] }>(
+    `${params.wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,status`, params.temporaryToken,
   )
-  const numbers = await graphJson<{ data?: Array<{ id: string }> }>(
-    `${params.wabaId}/phone_numbers?fields=id`, params.temporaryToken,
-  )
-  if (!numbers.data?.some((item) => item.id === params.phoneNumberId)) {
+  const expectedDigits = params.expectedPhone?.replace(/\D/g, '')
+  const phone = params.phoneNumberId
+    ? numbers.data?.find((item) => item.id === params.phoneNumberId)
+    : numbers.data?.find((item) => item.display_phone_number?.replace(/\D/g, '') === expectedDigits)
+  if (!phone) {
     throw new Error('O número selecionado não pertence à conta de WhatsApp autorizada.')
+  }
+  if (expectedDigits && phone.display_phone_number?.replace(/\D/g, '') !== expectedDigits) {
+    throw new Error('O número autorizado na Meta não corresponde ao WhatsApp desta unidade.')
   }
   return phone
 }

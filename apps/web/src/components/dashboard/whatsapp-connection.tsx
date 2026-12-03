@@ -93,17 +93,21 @@ export function WhatsAppConnection({
       const config = metaSignupConfig
       if (!config || !window.FB) throw new Error('A conexão segura da Meta ainda está carregando. Aguarde alguns segundos e tente novamente.')
 
-      let signupData: { wabaId: string; phoneNumberId: string } | null = null
-      let resolveSignupData: ((data: { wabaId: string; phoneNumberId: string }) => void) | null = null
-      const signupDataPromise = new Promise<{ wabaId: string; phoneNumberId: string }>((resolve) => {
+      let signupData: { wabaId: string; phoneNumberId?: string } | null = null
+      let resolveSignupData: ((data: { wabaId: string; phoneNumberId?: string }) => void) | null = null
+      const signupDataPromise = new Promise<{ wabaId: string; phoneNumberId?: string }>((resolve) => {
         resolveSignupData = resolve
       })
       const sessionHandler = (event: MessageEvent) => {
         if (!['https://www.facebook.com', 'https://web.facebook.com'].includes(event.origin)) return
         try {
           const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
-          if (data?.type === 'WA_EMBEDDED_SIGNUP' && data?.event === 'FINISH') {
-            signupData = { wabaId: data.data.waba_id, phoneNumberId: data.data.phone_number_id }
+          const finished = data?.event === 'FINISH' || data?.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'
+          if (data?.type === 'WA_EMBEDDED_SIGNUP' && finished && data?.data?.waba_id) {
+            signupData = {
+              wabaId: data.data.waba_id,
+              ...(data.data.phone_number_id ? { phoneNumberId: data.data.phone_number_id } : {}),
+            }
             resolveSignupData?.(signupData)
           }
         } catch { /* mensagens alheias ao Embedded Signup são ignoradas */ }
@@ -111,7 +115,6 @@ export function WhatsAppConnection({
       window.addEventListener('message', sessionHandler)
 
       window.FB.login((response) => {
-        window.removeEventListener('message', sessionHandler)
         void (async () => {
           try {
             const code = response.authResponse?.code
@@ -134,6 +137,7 @@ export function WhatsAppConnection({
           } catch (callbackError) {
             setError(callbackError instanceof Error ? callbackError.message : 'Não foi possível concluir a conexão oficial.')
           } finally {
+            window.removeEventListener('message', sessionHandler)
             setBusy(false)
           }
         })()
@@ -141,7 +145,7 @@ export function WhatsAppConnection({
         config_id: config.configId,
         response_type: 'code',
         override_default_response_type: true,
-        extras: { sessionInfoVersion: '3', featureType: 'whatsapp_business_app_onboarding' },
+        extras: { setup: {}, sessionInfoVersion: '3', featureType: 'whatsapp_business_app_onboarding' },
       })
     } catch (connectError) {
       setError(connectError instanceof Error ? connectError.message : 'Não foi possível iniciar a conexão oficial.')
