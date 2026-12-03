@@ -103,9 +103,10 @@ export function WhatsAppConnection({
         try {
           const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
           const finished = data?.event === 'FINISH' || data?.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'
-          if (data?.type === 'WA_EMBEDDED_SIGNUP' && finished && data?.data?.waba_id) {
+          const wabaId = data?.data?.waba_id || data?.data?.messaging_account_ids?.[0]
+          if (data?.type === 'WA_EMBEDDED_SIGNUP' && finished && wabaId) {
             signupData = {
-              wabaId: data.data.waba_id,
+              wabaId,
               ...(data.data.phone_number_id ? { phoneNumberId: data.data.phone_number_id } : {}),
             }
             resolveSignupData?.(signupData)
@@ -145,7 +146,7 @@ export function WhatsAppConnection({
         config_id: config.configId,
         response_type: 'code',
         override_default_response_type: true,
-        extras: { setup: {}, sessionInfoVersion: '3', featureType: 'whatsapp_business_app_onboarding' },
+        extras: { version: 'v5' },
       })
     } catch (connectError) {
       setError(connectError instanceof Error ? connectError.message : 'Não foi possível iniciar a conexão oficial.')
