@@ -49,6 +49,7 @@ export function WhatsAppConnection({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [provider, setProvider] = useState<'evolution' | 'meta_cloud'>('evolution')
+  const [connectionMode, setConnectionMode] = useState<'economy' | 'official_requested' | 'official'>('economy')
   const [connectAttempted, setConnectAttempted] = useState(false)
   const [metaSignupConfig, setMetaSignupConfig] = useState<MetaSignupConfig | null>(null)
   // Achado real (2026-09-18): "conectado" no WhatsApp não significa que as
@@ -72,6 +73,9 @@ export function WhatsAppConnection({
       }
       setStatus(data.status as Status)
       setProvider(data.provider === 'meta_cloud' ? 'meta_cloud' : 'evolution')
+      if (['economy', 'official_requested', 'official'].includes(data.connectionMode)) {
+        setConnectionMode(data.connectionMode)
+      }
       setWebhookOk(typeof data.webhookOk === 'boolean' ? data.webhookOk : null)
       setError(null)
       return data.status as Status
@@ -124,6 +128,7 @@ export function WhatsAppConnection({
             const result = await complete.json()
             if (!complete.ok) throw new Error(result.error || 'Não foi possível concluir a conexão oficial.')
             setProvider('meta_cloud')
+            setConnectionMode('official')
             setStatus('open')
             setError(null)
           } catch (callbackError) {
@@ -350,7 +355,7 @@ export function WhatsAppConnection({
       )}
 
       <div className="flex gap-3">
-        {status !== 'open' && (
+        {(status !== 'open' || connectionMode === 'official_requested') && provider !== 'meta_cloud' && (
           <button
             onClick={handleOfficialConnect}
             disabled={busy || !metaSignupConfig}
@@ -381,7 +386,7 @@ export function WhatsAppConnection({
             {busy ? 'Recriando...' : 'Recriar conexão do zero'}
           </button>
         )}
-        {status === 'open' && (
+        {status === 'open' && connectionMode !== 'official_requested' && (
           <button
             onClick={handleDisconnect}
             disabled={busy}

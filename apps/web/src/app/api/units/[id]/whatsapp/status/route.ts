@@ -28,7 +28,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       unitRow.meta_whatsapp_waba_id &&
       unitRow.meta_whatsapp_phone_number_id,
     )
-    if (!configured) return NextResponse.json({ status: 'not_configured', provider: 'meta_cloud' })
+    if (!configured) return NextResponse.json({ status: 'not_configured', provider: 'meta_cloud', connectionMode: unitRow.whatsapp_connection_mode })
     try {
       const config = getMetaWhatsappConfig(unitRow)
       if (!config) return NextResponse.json({ status: 'not_configured', provider: 'meta_cloud' })
@@ -37,10 +37,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         status: phone.status === 'CONNECTED' ? 'open' : 'connecting',
         provider: 'meta_cloud', phone: phone.display_phone_number || unitRow.meta_whatsapp_display_phone,
         qualityRating: phone.quality_rating || null, mode: 'inbound_only', webhookOk: true,
+        connectionMode: unitRow.whatsapp_connection_mode,
       })
     } catch (error) {
       return NextResponse.json({
-        status: 'error', provider: 'meta_cloud',
+        status: 'error', provider: 'meta_cloud', connectionMode: unitRow.whatsapp_connection_mode,
         error: error instanceof Error ? error.message : 'Não foi possível validar o número oficial.',
       }, { status: 502 })
     }
@@ -59,7 +60,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       await syncWhatsappPhoneIfConnected(supabase, unitRow, channel)
       webhookOk = await ensureWebhookConfigured(channel.config, { supabase, orgId: unitRow.org_id, unitId: unitRow.id })
     }
-    return NextResponse.json({ status, webhookOk, provider: 'evolution' })
+    return NextResponse.json({ status, webhookOk, provider: 'evolution', connectionMode: unitRow.whatsapp_connection_mode })
   } catch (error) {
     return NextResponse.json(
       { status: 'error', error: error instanceof Error ? error.message : 'Erro desconhecido' },
