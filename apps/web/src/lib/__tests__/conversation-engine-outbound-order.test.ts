@@ -47,6 +47,7 @@ vi.mock('@/lib/organizations', () => ({
 vi.mock('@/lib/attachments', () => ({
   fetchActiveAttachments: vi.fn(async () => []),
   buildAttachmentsContext: vi.fn(() => undefined),
+  filterAttachmentsForAudience: vi.fn((attachments: unknown[]) => attachments),
 }))
 
 function buildUnit(): Unit {

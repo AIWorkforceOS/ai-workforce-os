@@ -17,7 +17,7 @@ import { IDENTITY_AND_HANDOFF_RULES } from '@/lib/agent-identity'
 import { buildTrainingCorrectionsContext } from '@/lib/agent-training'
 import { buildCombinedBusinessContext } from '@/lib/interview/engine'
 import { fetchOrganizationBusinessProfile } from '@/lib/organizations'
-import { fetchActiveAttachments, buildAttachmentsContext } from '@/lib/attachments'
+import { fetchActiveAttachments, buildAttachmentsContext, filterAttachmentsForAudience } from '@/lib/attachments'
 import { resolveWhatsappChannel } from '@/lib/evolution'
 import type {
   AgentConfig,
@@ -924,7 +924,11 @@ export async function processInboundMessage(params: {
   // pelo menos um material ativo é que a resposta passa a sair em JSON
   // (schema com attachment_id) — sem nenhum configurado, mantém o caminho
   // de texto puro de sempre (generateChatReply), sem custo/risco extra.
-  const attachments = await fetchActiveAttachments(supabase, unit, 'sdr')
+  const availableAttachments = await fetchActiveAttachments(supabase, unit, 'sdr')
+  const attachments = filterAttachmentsForAudience(availableAttachments, {
+    conversationText: [...chatHistory.map((message) => message.content), incomingText].join('\n'),
+    franchiseLead: lead.source === 'smarter_franquia_crm' || lead.sector === 'interesse_em_franquia',
+  })
   const attachmentsContext = buildAttachmentsContext(attachments, incomingText)
 
   let reply: string

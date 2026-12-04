@@ -29,6 +29,45 @@ export async function fetchActiveAttachments(
   return (data as EmployeeAttachment[] | null) ?? []
 }
 
+function normalizedAudienceText(value: string): string {
+  return value
+    .toLocaleLowerCase('pt-BR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
+function isFranchiseOnlyMaterial(attachment: EmployeeAttachment): boolean {
+  const descriptor = normalizedAudienceText([
+    attachment.title,
+    attachment.file_name,
+    attachment.usage_instructions,
+  ].filter(Boolean).join(' '))
+  return /\bcof\b|circular de oferta|franqui/.test(descriptor)
+}
+
+function hasExplicitFranchiseIntent(conversationText: string): boolean {
+  const text = normalizedAudienceText(conversationText)
+  return /\bfranqui/.test(text)
+    || /comprar.{0,30}(unidade|negocio|operacao)/.test(text)
+    || /(ser|virar|tornar).{0,20}franquead/.test(text)
+}
+
+/**
+ * Barreira determinística de público: COF e outros materiais de franquia
+ * nunca ficam disponíveis ao modelo numa conversa comercial comum. A IA
+ * não pode contornar este filtro escolhendo um attachment_id errado.
+ */
+export function filterAttachmentsForAudience(
+  attachments: EmployeeAttachment[],
+  params: { conversationText: string; franchiseLead?: boolean },
+): EmployeeAttachment[] {
+  const franchiseConversation = params.franchiseLead === true
+    || hasExplicitFranchiseIntent(params.conversationText)
+  return attachments.filter((attachment) =>
+    !isFranchiseOnlyMaterial(attachment) || franchiseConversation,
+  )
+}
+
 /**
  * Limite de caracteres do texto extraído injetado no prompt por material
  * (item 5 do pedido de 2026-08-14): documentos reais (ex.: COF) costumam

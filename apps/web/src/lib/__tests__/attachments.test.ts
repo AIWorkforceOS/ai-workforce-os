@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { buildAttachmentsContext, extractAttachmentImageDescription, truncateAttachmentText } from '@/lib/attachments'
+import { buildAttachmentsContext, extractAttachmentImageDescription, filterAttachmentsForAudience, truncateAttachmentText } from '@/lib/attachments'
 import type { EmployeeAttachment } from '@/lib/types'
 
 function makeAttachment(overrides: Partial<EmployeeAttachment> = {}): EmployeeAttachment {
@@ -62,6 +62,42 @@ describe('buildAttachmentsContext', () => {
     const context = buildAttachmentsContext([makeAttachment({ extracted_text: longText })])
     expect(context).toContain('[conteúdo truncado]')
     expect(context.length).toBeLessThan(longText.length)
+  })
+})
+
+describe('filterAttachmentsForAudience', () => {
+  const cof = makeAttachment({
+    id: 'cof',
+    title: 'COF Smarter',
+    file_name: 'circular-oferta-franquia.pdf',
+    usage_instructions: 'Enviar para candidato a franqueado.',
+  })
+  const empresas = makeAttachment({
+    id: 'empresas',
+    title: 'Apresentação para empresas',
+    usage_instructions: 'Enviar para empresa que deseja contratar estagiários.',
+  })
+
+  it('bloqueia COF para empresa que quer contratar estagiários', () => {
+    const result = filterAttachmentsForAudience([cof, empresas], {
+      conversationText: 'Minha empresa precisa contratar dois estagiários de marketing.',
+    })
+    expect(result.map((item) => item.id)).toEqual(['empresas'])
+  })
+
+  it('libera COF somente quando existe intenção explícita de franquia', () => {
+    const result = filterAttachmentsForAudience([cof, empresas], {
+      conversationText: 'Quero comprar uma franquia Smarter e conhecer o investimento.',
+    })
+    expect(result.map((item) => item.id)).toEqual(['cof', 'empresas'])
+  })
+
+  it('libera COF para lead identificado pelo CRM de franquias', () => {
+    const result = filterAttachmentsForAudience([cof], {
+      conversationText: 'Pode me mandar o documento?',
+      franchiseLead: true,
+    })
+    expect(result.map((item) => item.id)).toEqual(['cof'])
   })
 })
 

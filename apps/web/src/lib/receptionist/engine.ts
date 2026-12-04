@@ -12,7 +12,7 @@ import { sendTechnicalAlertEmail } from '@/lib/email'
 import { logSystemEvent, shouldNotifyForEvent, hasRecentEventForContact, type SystemEventSource } from '@/lib/system-events'
 import { isHumanInterventionActive } from '@/lib/human-intervention'
 import { fetchOrganizationBusinessProfile } from '@/lib/organizations'
-import { fetchActiveAttachments, buildAttachmentsContext } from '@/lib/attachments'
+import { fetchActiveAttachments, buildAttachmentsContext, filterAttachmentsForAudience } from '@/lib/attachments'
 import { fmtMoment } from '@/lib/scheduling/appointment-notifications'
 import { localDateString } from '@/lib/slot-engine'
 import { unitDefaultLocale } from '@/lib/i18n/config'
@@ -534,10 +534,13 @@ export async function processReceptionistInbound(params: {
     .join(' ')
 
   // Fase C: geração da resposta (com decisão de anexo, quando há biblioteca configurada).
-  const [attachments, openJobs] = await Promise.all([
+  const [availableAttachments, openJobs] = await Promise.all([
     fetchActiveAttachments(supabase, unit, 'receptionist'),
     fetchOpenJobOpenings(supabase, unit),
   ])
+  const attachments = filterAttachmentsForAudience(availableAttachments, {
+    conversationText: [...history.map((message) => message.content), incomingText].join('\n'),
+  })
   const attachmentsContext = buildAttachmentsContext(attachments, incomingText)
   const servicesContext = buildServicesKnowledgeContext(services)
   const jobOpeningsContext = buildJobOpeningsContext(openJobs)
@@ -986,10 +989,14 @@ export async function processReceptionistProspectInbound(params: {
     .filter(Boolean)
     .join(' ')
 
-  const [attachments, openJobs] = await Promise.all([
+  const [availableAttachments, openJobs] = await Promise.all([
     fetchActiveAttachments(supabase, unit, 'receptionist'),
     fetchOpenJobOpenings(supabase, unit),
   ])
+  const attachments = filterAttachmentsForAudience(availableAttachments, {
+    conversationText: [...history.map((message) => message.content), incomingText].join('\n'),
+    franchiseLead: lead.source === 'smarter_franquia_crm' || lead.sector === 'interesse_em_franquia',
+  })
   const attachmentsContext = buildAttachmentsContext(attachments, incomingText)
   const servicesContext = buildServicesKnowledgeContext(services)
   const jobOpeningsContext = buildJobOpeningsContext(openJobs)
