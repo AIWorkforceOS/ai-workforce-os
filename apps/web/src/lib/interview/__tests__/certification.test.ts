@@ -45,6 +45,10 @@ describe('evaluateEmployeeCertification', () => {
         interview_status: 'completed',
         business_profile: {
           sobre_a_empresa: 'Empresa', produtos: [{ nome: 'Plano', preco: '100', detalhes: 'Mensal' }],
+          perfis_cliente: [{ perfil: 'Clínicas', dores: ['Demora no atendimento'], impactos: ['Perda de pacientes'], casos_de_uso: ['Triagem'], beneficios: ['Mais agilidade'] }],
+          diferenciais: ['Atendimento integrado'], perguntas_diagnostico: ['Como atende hoje?', 'Onde perde leads?', 'Quem decide?'],
+          objecoes: [{ objecao: 'Preço', resposta_aprovada: 'Comparar com o custo da perda de leads' }],
+          proximos_passos: ['Agendar demonstração hoje ou amanhã'],
           politica_desconto: 'Não oferece', tipo_cliente: 'b2b', prospeccao: { tipos_empresa: ['clínica'], regioes: ['SP'] },
           fechamento: 'qualifica_e_passa_para_humano', fechamento_campos: [], fechamento_acao: 'Avisar comercial',
           fechamento_cria_vaga_recrutamento: false, observacoes: ['Nenhuma'],
@@ -53,5 +57,22 @@ describe('evaluateEmployeeCertification', () => {
       scenarioReviewCompleted: false,
     })
     expect(result).toEqual({ status: 'requires_review', issues: ['Executar e aprovar os cenários de teste antes da ativação.'] })
+  })
+
+  it('não certifica Sales com cadastro comercial raso', () => {
+    const result = evaluateEmployeeCertification({
+      config: {
+        agent_type: 'sdr', interview_status: 'completed',
+        business_profile: {
+          sobre_a_empresa: 'Empresa', produtos: [{ nome: 'Plano' }], politica_desconto: 'Sem desconto',
+          tipo_cliente: 'b2b', fechamento: 'fecha_sozinho', fechamento_acao: 'Fechar na conversa',
+        },
+      },
+      scenarioReviewCompleted: true,
+    })
+    expect(result.status).toBe('missing_information')
+    expect(result.issues.join(' ')).toContain('perfis de cliente')
+    expect(result.issues.join(' ')).toContain('perguntas de diagnóstico')
+    expect(result.issues.join(' ')).toContain('objeções')
   })
 })

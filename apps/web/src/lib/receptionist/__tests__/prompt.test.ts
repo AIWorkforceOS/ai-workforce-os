@@ -79,8 +79,11 @@ describe('buildReceptionistSystemPrompt', () => {
     expect(whatsappPrompt).not.toContain('160 caracteres')
   })
 
-  it('nunca deixa a persona vender ou recrutar — deixa claro que a função é operação/atendimento', () => {
+  it('faz handoff comercial imediato sem abandonar o cliente e exige link real', () => {
     const prompt = buildReceptionistSystemPrompt(baseConfig(), unit, null)
-    expect(prompt).toContain('NÃO é vender nem recrutar')
+    expect(prompt).toContain('não encerre com "o time entrará em contato"')
+    expect(prompt).toContain('chamar o Sales ali mesmo')
+    expect(prompt).toContain('URL completa começando por https://')
+    expect(prompt).toContain('UMA mensagem consolidada')
   })
 })

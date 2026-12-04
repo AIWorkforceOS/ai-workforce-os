@@ -5,7 +5,7 @@ export type CertificationStatus = 'ready' | 'missing_information' | 'requires_re
 export type CertificationResult = { status: CertificationStatus; issues: string[] }
 
 const ESSENTIAL_PROFILE_FIELDS: Record<string, string[]> = {
-  sdr: ['sobre_a_empresa', 'produtos', 'politica_desconto', 'tipo_cliente', 'fechamento', 'fechamento_acao'],
+  sdr: ['sobre_a_empresa', 'produtos', 'perfis_cliente', 'diferenciais', 'perguntas_diagnostico', 'objecoes', 'proximos_passos', 'politica_desconto', 'tipo_cliente', 'fechamento', 'fechamento_acao'],
   receptionist: ['tipo_negocio', 'como_atende_hoje', 'tarefas_automaticas', 'quando_avisar_humano', 'quem_avisar', 'horario_funcionamento', 'informacoes_proibidas_inventar'],
   recruiter: ['sobre_a_empresa', 'segmento', 'cargos_tipicos', 'cultura_valores', 'locais', 'processo_seletivo'],
   traffic_specialist: ['tipo_negocio', 'orcamento_mensal_brl', 'publico_alvo', 'regiao', 'objetivo_campanha'],
@@ -48,6 +48,10 @@ export function evaluateEmployeeCertification(params: {
     if (!Array.isArray(profile.produtos) || profile.produtos.length === 0) issues.push('Cadastrar produtos ou serviços vendidos.')
     if (!hasText(profile.politica_desconto)) issues.push('Definir a política de descontos e negociação.')
     if (!hasText(profile.fechamento)) issues.push('Definir se o Sales fecha sozinho ou transfere para uma pessoa.')
+    if (!Array.isArray(profile.perfis_cliente) || profile.perfis_cliente.length === 0) issues.push('Ensinar os perfis de cliente, suas dores, impactos, casos de uso e benefícios.')
+    if (!Array.isArray(profile.perguntas_diagnostico) || profile.perguntas_diagnostico.length < 3) issues.push('Cadastrar pelo menos três perguntas de diagnóstico comercial.')
+    if (!Array.isArray(profile.objecoes) || profile.objecoes.length === 0) issues.push('Ensinar as objeções comuns e as respostas aprovadas.')
+    if (!Array.isArray(profile.proximos_passos) || profile.proximos_passos.length === 0) issues.push('Definir próximos passos objetivos para conduzir o fechamento.')
   }
 
   if (config.agent_type === 'receptionist') {

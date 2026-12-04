@@ -229,6 +229,15 @@ describe('buildSystemPrompt — metodologia de vendas de elite (SPIN, gate de de
     expect(prompt).toContain('fechamento assumptivo')
     expect(prompt).toContain('EXEMPLOS PARA CALIBRAR O PADRÃO')
   })
+
+  it('obriga padrão de diretor comercial, aplicações práticas, próximo passo e link clicável', () => {
+    const prompt = buildSystemPrompt(makeConfig(cleaningServicesProfile), unit)
+    expect(prompt).toContain('PADRÃO DIRETOR COMERCIAL')
+    expect(prompt).toContain('aplicações práticas específicas')
+    expect(prompt).toContain('escolha A/B')
+    expect(prompt).toContain('URL completa iniciada por https://')
+    expect(prompt).toContain('UMA mensagem consolidada')
+  })
 })
 
 describe('handleSalesDealHandoff — a ação executada é a que foi ensinada, não uma categoria fixa', () => {

@@ -61,6 +61,13 @@ export const INTERVIEW_PLAYBOOKS: Record<InterviewAgentType, InterviewPlaybook> 
       'atender clientes e leads pelo WhatsApp da empresa, qualificar interessados, vender os produtos/serviços e prospectar novos clientes',
     requiredTopics: [
       'quais produtos ou serviços a empresa vende — e, se forem vários, o preço e os detalhes de CADA um deles',
+      'quem são os perfis de cliente prioritários e quais dores, perdas, riscos ou oportunidades levam CADA perfil a comprar',
+      'para cada perfil de cliente: quais aplicações práticas do produto/serviço geram receita, reduzem custo, economizam tempo ou diminuem risco — peça exemplos concretos do dia a dia, não benefícios genéricos',
+      'quais diferenciais e provas sustentam a venda (resultados, números, depoimentos, garantias ou casos reais) e quais afirmações não podem ser feitas sem comprovação',
+      'quais perguntas de diagnóstico um vendedor excelente precisa fazer para descobrir situação, problema, impacto, urgência, decisor e critério de compra',
+      'quais são as objeções mais comuns e qual é a resposta aprovada para cada uma, sem inventar desconto, prazo, garantia ou resultado',
+      'quais são os próximos passos que o vendedor pode oferecer em formato de escolha objetiva (por exemplo: reunião hoje ou amanhã, plano A ou B)',
+      'quais links oficiais podem ser enviados durante a venda (site, apresentação, formulário, proposta ou agenda) e em qual situação usar cada link — sempre com URL completa começando por https://',
       'até que valor ou percentual de desconto você pode oferecer para fechar um negócio',
       'se a empresa vende para outras empresas (B2B), para consumidor final (B2C) ou os dois',
       'se atender empresas (B2B): que tipo de empresa e em qual região você deve prospectar no Google Maps',
@@ -70,7 +77,7 @@ export const INTERVIEW_PLAYBOOKS: Record<InterviewAgentType, InterviewPlaybook> 
       'você também atende e fecha negócio por e-mail, além de WhatsApp/SMS — pergunte se o processo muda nesse canal (ex.: tom mais formal, respostas podem demorar mais, pode ser necessário confirmar algo por escrito) ou se é exatamente o mesmo processo de fechamento independente do canal',
     ],
     profileSchema:
-      '{"sobre_a_empresa": string, "produtos": [{"nome": string, "preco": string, "detalhes": string}], "politica_desconto": string, "tipo_cliente": "b2b"|"b2c"|"ambos", "prospeccao": {"tipos_empresa": string[], "regioes": string[]}, "fechamento": "fecha_sozinho"|"qualifica_e_passa_para_humano", "fechamento_campos": [{"chave": string, "pergunta": string}], "fechamento_acao": string, "fechamento_cria_vaga_recrutamento": boolean, "observacoes": string[]}',
+      '{"sobre_a_empresa": string, "produtos": [{"nome": string, "preco": string, "detalhes": string}], "perfis_cliente": [{"perfil": string, "dores": string[], "impactos": string[], "casos_de_uso": string[], "beneficios": string[]}], "diferenciais": string[], "provas_comerciais": string[], "afirmacoes_proibidas": string[], "perguntas_diagnostico": string[], "objecoes": [{"objecao": string, "resposta_aprovada": string}], "proximos_passos": string[], "links_oficiais": [{"titulo": string, "url": string, "quando_usar": string}], "politica_desconto": string, "tipo_cliente": "b2b"|"b2c"|"ambos", "prospeccao": {"tipos_empresa": string[], "regioes": string[]}, "fechamento": "fecha_sozinho"|"qualifica_e_passa_para_humano", "fechamento_campos": [{"chave": string, "pergunta": string}], "fechamento_acao": string, "fechamento_cria_vaga_recrutamento": boolean, "observacoes": string[]}',
     extraGuidance: (locale) =>
       `Sobre "fechamento_campos": cada item precisa de uma "chave" curta em snake_case (identificador, ex.: "cidade", "cpf_cnpj") e uma "pergunta" em ${interviewLanguageLabel(locale)} explicando o que perguntar ao cliente — envie SOMENTE os campos que fazem sentido para ESTA empresa, nunca uma lista padrão. Se "fechamento_cria_vaga_recrutamento" for true, use preferencialmente as chaves course, semester_min, semester_max, city, modality, positions_needed, urgency (mantém compatibilidade com o Recrutador). Em "fechamento_acao", descreva em texto livre e específico o que fazer com o fechamento e para quem encaminhar — nunca deixe vago. "fechamento_campos"/"fechamento_acao"/"fechamento_cria_vaga_recrutamento" valem para QUALQUER canal em que a conversa aconteça (WhatsApp, SMS ou e-mail) — é a mesma decisão de fechamento, não crie um processo separado para e-mail; se o chefe disser que o processo muda no e-mail (ex.: precisa de confirmação por escrito, outro prazo), registre essa diferença dentro de "fechamento_acao" ou em "observacoes".`,
   },
@@ -152,9 +159,11 @@ export const INTERVIEW_PLAYBOOKS: Record<InterviewAgentType, InterviewPlaybook> 
       'quais serviços podem ser agendados, seus preços ou regra de preço sob consulta, duração, o que está incluído e quais dados pedir ao cliente',
       'quais são as regras de agendamento, cancelamento e reagendamento — incluindo antecedência, multas, exceções e situações que exigem confirmação humana',
       'quais informações você jamais pode inventar (preço, prazo, disponibilidade, promoção ou condição comercial) e o que responder quando a fonte de verdade não tiver a resposta',
+      'como reconhecer intenção comercial e quais sinais exigem chamar o Sales imediatamente, mantendo o cliente no mesmo atendimento e levando todo o contexto já coletado',
+      'quais links oficiais a recepção pode enviar (site, candidatura, agenda, suporte ou material), com a URL completa https:// e a situação correta de uso',
     ],
     profileSchema:
-      '{"tipo_negocio": string, "como_atende_hoje": string, "tarefas_automaticas": string[], "quando_avisar_humano": string, "quem_avisar": string, "dados_minimos_cliente": string[], "tags_clientes": string[], "horario_funcionamento": string, "servicos_regras": string, "politica_agendamento": string, "informacoes_proibidas_inventar": string[], "observacoes": string[]}',
+      '{"tipo_negocio": string, "como_atende_hoje": string, "tarefas_automaticas": string[], "quando_avisar_humano": string, "quem_avisar": string, "dados_minimos_cliente": string[], "tags_clientes": string[], "horario_funcionamento": string, "servicos_regras": string, "politica_agendamento": string, "informacoes_proibidas_inventar": string[], "sinais_handoff_sales": string[], "links_oficiais": [{"titulo": string, "url": string, "quando_usar": string}], "observacoes": string[]}',
   },
 }
 
