@@ -99,10 +99,17 @@ export async function triggerFirstContact(
   const channelType = getUnitChannelType(unit)
 
   if (!config?.is_active) return false
-  if (!isWithinActiveHours(config.active_hours)) return false
 
-  const sentToday = await countSentToday(supabase, unit.id)
-  if (sentToday >= config.daily_limit) return false
+  // Um handoff da Recepção é atendimento quente e já solicitado pelo
+  // cliente, não prospecção. O Sales deve assumir imediatamente mesmo fora
+  // da janela de prospecção e sem consumir/bater no limite diário de contatos
+  // frios; caso contrário a REC anuncia a transferência e ninguém aparece.
+  if (!handoffContext && !isWithinActiveHours(config.active_hours)) return false
+
+  if (!handoffContext) {
+    const sentToday = await countSentToday(supabase, unit.id)
+    if (sentToday >= config.daily_limit) return false
+  }
 
   // Claim atômico: reivindica o lead (status 'new' -> 'contacting') ANTES
   // de gerar/enviar a mensagem, condicionado ao status ainda ser 'new'.
@@ -114,16 +121,17 @@ export async function triggerFirstContact(
   // colocou o WhatsApp da empresa em risco de bloqueio pela Meta antes (ver
   // commit 95d0d03). Se nenhuma linha for afetada, outra execução já
   // reivindicou este lead — desiste sem enviar nada.
+  const claimableStatus = handoffContext ? lead.status : 'new'
   const { data: claimedLead } = await supabase
     .from('leads')
     .update({ status: 'contacting' })
     .eq('id', lead.id)
-    .eq('status', 'new')
+    .eq('status', claimableStatus)
     .select('id')
     .maybeSingle()
   if (!claimedLead) return false
 
-  const releaseClaim = () => supabase.from('leads').update({ status: 'new' }).eq('id', lead.id)
+  const releaseClaim = () => supabase.from('leads').update({ status: claimableStatus }).eq('id', lead.id)
 
   try {
     const enrichedLead = await ensureLeadEnrichment(supabase, lead)

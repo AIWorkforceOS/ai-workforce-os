@@ -385,11 +385,10 @@ export async function routeInboundMessage(params: InboundRouteParams): Promise<R
     return { ok: true, routed: 'human', skipped: 'human_owner' }
   }
 
-  // Quando a unidade tem uma Recepcionista ativa, TODA mensagem inbound
-  // passa primeiro por ela — inclusive conversas que antes pertenciam ao
-  // Sales/Recruiter. O upsert preserva o responsável anterior e o resumo
-  // do handoff; a Recepcionista relê o histórico e pode encaminhar de novo
-  // ao setor correto depois de identificar explicitamente a intenção.
+  // Quando a unidade tem uma Recepcionista ativa, a PRIMEIRA mensagem passa
+  // por ela. Depois de um handoff explícito para Sales/Recruiter, o setor
+  // especializado precisa manter a conversa; devolver cada nova mensagem à
+  // recepção anulava o handoff e deixava o cliente num ciclo de transferências.
   const { data: activeReceptionist } = await supabase
     .from('agent_configs')
     .select('id')
@@ -398,7 +397,11 @@ export async function routeInboundMessage(params: InboundRouteParams): Promise<R
     .eq('is_active', true)
     .maybeSingle()
 
-  if (activeReceptionist) {
+  if (
+    activeReceptionist
+    && existingRoute?.agent_type !== 'sdr'
+    && existingRoute?.agent_type !== 'recruiter'
+  ) {
     await assignWhatsappConversation({
       supabase,
       unit: unitRow,

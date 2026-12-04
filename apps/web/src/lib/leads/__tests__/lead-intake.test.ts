@@ -15,6 +15,7 @@ const {
   getUnitChannelType,
   channelLabel,
   generateFirstContactMessage,
+  generateHandoffMessage,
   isWithinActiveHours,
   countSentToday,
   sendAcrossChannels,
@@ -25,6 +26,7 @@ const {
   getUnitChannelType: vi.fn((_unit: Unit) => 'whatsapp'),
   channelLabel: vi.fn((_type: string) => 'WhatsApp'),
   generateFirstContactMessage: vi.fn(async (_config: AgentConfig, _unit: Unit, _lead: Lead) => 'Olá! Tudo bem?'),
+  generateHandoffMessage: vi.fn(async () => 'Olá, sou do comercial e vou continuar seu atendimento.'),
   isWithinActiveHours: vi.fn((_hours: unknown) => true),
   countSentToday: vi.fn(async (_supabase: unknown, _unitId: string) => 0),
   sendAcrossChannels: vi.fn(async (_params: unknown) => ({ anySent: true, attempts: [{ channel: 'email', ok: true }] })),
@@ -40,6 +42,7 @@ vi.mock('@/lib/channels/messaging-channel', () => ({
 
 vi.mock('@/lib/conversation-engine', () => ({
   generateFirstContactMessage,
+  generateHandoffMessage,
   isWithinActiveHours,
   countSentToday,
   sendAcrossChannels,
@@ -342,5 +345,44 @@ describe('triggerFirstContact — claim atômico evita envio duplicado por conco
     expect(result).toBe(false)
     const finalLead = db.leads![0] as unknown as Lead
     expect(finalLead.status).toBe('new')
+  })
+})
+
+describe('triggerFirstContact — handoff quente da REC para Sales', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    isWithinActiveHours.mockReturnValue(false)
+    countSentToday.mockResolvedValue(999)
+    sendAcrossChannels.mockResolvedValue({ anySent: true, attempts: [{ channel: 'whatsapp', ok: true }] })
+    ensureLeadEnrichment.mockImplementation(async (_supabase: unknown, lead: Lead) => lead)
+    getMessagingChannel.mockReturnValue({ type: 'whatsapp', sendMessage: vi.fn() })
+    getEmailChannel.mockReturnValue(null)
+  })
+
+  it('assume imediatamente um lead existente mesmo fora do horário e acima do limite de prospecção', async () => {
+    const unit = makeUnit()
+    const config = makeConfig({ daily_limit: 1 })
+    const lead = makeLead({
+      source: 'receptionist_inbound',
+      status: 'replied',
+      phone: '5511988888888',
+    })
+    const { supabase, db } = createFakeSupabase({
+      agent_configs: [config as unknown as Record<string, unknown>],
+      leads: [lead as unknown as Record<string, unknown>],
+    })
+
+    const result = await triggerFirstContact(supabase, unit, lead, {
+      fromPersonaName: 'Ana',
+      reason: 'empresa quer contratar estagiários',
+      history: [{ role: 'user', content: 'Preciso contratar dois estagiários.' }],
+    })
+
+    expect(result).toBe(true)
+    expect(isWithinActiveHours).not.toHaveBeenCalled()
+    expect(countSentToday).not.toHaveBeenCalled()
+    expect(generateHandoffMessage).toHaveBeenCalledTimes(1)
+    expect(sendAcrossChannels).toHaveBeenCalledTimes(1)
+    expect((db.leads![0] as unknown as Lead).status).toBe('contacted')
   })
 })

@@ -91,7 +91,7 @@ describe('WhatsApp compartilhado — propriedade da conversa', () => {
     })
   })
 
-  it('uma nova mensagem volta obrigatoriamente ao Receptionist mesmo quando a conversa estava com Sales', async () => {
+  it('mantém no Sales as mensagens seguintes depois que a REC fez o handoff', async () => {
     const { supabase } = createFakeSupabase({
       agent_configs: [
         { id: 'rec-1', unit_id: unit.id, agent_type: 'receptionist', persona_name: 'Ana', is_active: true },
@@ -121,10 +121,10 @@ describe('WhatsApp compartilhado — propriedade da conversa', () => {
       sentAt: '2026-11-17T12:00:00.000Z',
     })
 
-    expect(result).toMatchObject({ ok: true, routed: 'receptionist_prospect' })
+    expect(result).toMatchObject({ ok: true, dealHandoffReady: false })
     await expect(getWhatsappConversationRoute(supabase, unit.id, '5511999998888', null)).resolves.toMatchObject({
-      agent_type: 'receptionist',
-      previous_agent_type: 'sdr',
+      agent_type: 'sdr',
+      previous_agent_type: null,
     })
   })
 })
