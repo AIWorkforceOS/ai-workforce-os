@@ -3,7 +3,15 @@ import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { downloadMetaWhatsappMedia, getMetaWhatsappConfig, openMetaServiceWindow } from '@/lib/meta-whatsapp'
 import { getMessagingChannel } from '@/lib/channels/messaging-channel'
-import { normalizePhone, routeInboundMessage } from '@/lib/inbound-router'
+import {
+  findCandidateByIdentifier,
+  findCustomerContext,
+  findLeadByIdentifier,
+  isRecentOutboundEcho,
+  normalizePhone,
+  routeInboundMessage,
+} from '@/lib/inbound-router'
+import { recordHumanIntervention } from '@/lib/human-intervention'
 import { generateStructuredReplyFromImage, getOpenAIApiKey, transcribeAudio } from '@/lib/openai'
 import { logOpenAIAudioUsage } from '@/lib/api-usage'
 import { logSystemEvent } from '@/lib/system-events'
@@ -17,6 +25,7 @@ export const maxDuration = 60
 type MetaMessage = {
   id?: string
   from?: string
+  to?: string
   timestamp?: string
   type?: string
   text?: { body?: string }
@@ -25,9 +34,12 @@ type MetaMessage = {
 }
 
 type MetaChange = {
+  field?: string
   value?: {
     metadata?: { phone_number_id?: string }
     messages?: MetaMessage[]
+    message_echoes?: MetaMessage[]
+    smb_message_echoes?: MetaMessage[]
   }
 }
 
@@ -54,6 +66,95 @@ function webhookMessages(body: MetaWebhook): Array<{ phoneNumberId: string; mess
     }
   }
   return result
+}
+
+function webhookOperatorMessages(body: MetaWebhook): Array<{ phoneNumberId: string; message: MetaMessage }> {
+  const result: Array<{ phoneNumberId: string; message: MetaMessage }> = []
+  for (const entry of body.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field !== 'smb_message_echoes') continue
+      const phoneNumberId = change.value?.metadata?.phone_number_id
+      if (!phoneNumberId) continue
+      // A Meta já publicou variações deste envelope durante o rollout do
+      // Coexistence. Aceitar os três nomes mantém o bloqueio compatível sem
+      // transformar mensagens inbound comuns em intervenção humana.
+      const echoes = change.value?.message_echoes
+        ?? change.value?.smb_message_echoes
+        ?? change.value?.messages
+        ?? []
+      for (const message of echoes) result.push({ phoneNumberId, message })
+    }
+  }
+  return result
+}
+
+async function findOfficialUnit(supabase: SupabaseClient, phoneNumberId: string): Promise<Unit | null> {
+  const { data } = await supabase
+    .from('units')
+    .select('*')
+    .eq('meta_whatsapp_phone_number_id', phoneNumberId)
+    .eq('whatsapp_connection_mode', 'official')
+    .maybeSingle()
+  return data as Unit | null
+}
+
+/**
+ * No modo Coexistence, mensagens digitadas por uma pessoa no aplicativo
+ * WhatsApp Business chegam no campo `smb_message_echoes`. Elas não são
+ * inbound do cliente: servem para gravar o histórico e travar a automação
+ * da conversa imediatamente, exatamente como `fromMe=true` na Evolution.
+ */
+async function processOperatorMessage(
+  supabase: SupabaseClient,
+  phoneNumberId: string,
+  message: MetaMessage,
+): Promise<void> {
+  const unit = await findOfficialUnit(supabase, phoneNumberId)
+  const text = message.text?.body?.trim()
+  const customerPhone = normalizePhone(message.to)
+  if (!unit || !text || !customerPhone) return
+
+  // Defesa adicional caso algum envio feito pela própria API seja entregue
+  // neste campo: nunca deve ser confundido com uma tomada humana.
+  if (await isRecentOutboundEcho(supabase, unit.id, text)) return
+
+  const sentAt = message.timestamp
+    ? new Date(Number(message.timestamp) * 1000).toISOString()
+    : new Date().toISOString()
+
+  const customer = await findCustomerContext(supabase, unit, customerPhone, null)
+  if (customer) {
+    await supabase.from('customer_messages').insert({
+      customer_id: customer.id,
+      unit_id: unit.id,
+      channel: 'whatsapp',
+      direction: 'outbound',
+      content: text,
+      status: 'sent',
+      sent_at: sentAt,
+    })
+    await recordHumanIntervention(supabase, { unit, contactId: customer.id })
+    return
+  }
+
+  const candidate = await findCandidateByIdentifier(supabase, unit, customerPhone, null)
+  if (candidate) {
+    await recordHumanIntervention(supabase, { unit, contactId: candidate.id })
+    return
+  }
+
+  const lead = await findLeadByIdentifier(supabase, unit, customerPhone, null)
+  if (!lead) return
+  await supabase.from('conversations').insert({
+    lead_id: lead.id,
+    unit_id: unit.id,
+    channel: 'whatsapp',
+    direction: 'outbound',
+    content: text,
+    status: 'sent',
+    sent_at: sentAt,
+  })
+  await recordHumanIntervention(supabase, { unit, contactId: lead.id })
 }
 
 async function resolveText(unit: Unit, message: MetaMessage): Promise<{ text: string; wasAudio: boolean } | null> {
@@ -113,13 +214,7 @@ async function processMessage(
   phoneNumberId: string,
   message: MetaMessage,
 ): Promise<void> {
-  const { data } = await supabase
-    .from('units')
-    .select('*')
-    .eq('meta_whatsapp_phone_number_id', phoneNumberId)
-    .eq('whatsapp_connection_mode', 'official')
-    .maybeSingle()
-  const unit = data as Unit | null
+  const unit = await findOfficialUnit(supabase, phoneNumberId)
   if (!unit) {
     await logSystemEvent(supabase, {
       level: 'error', source: 'meta_whatsapp', eventType: 'meta_whatsapp_unit_not_found',
@@ -193,6 +288,11 @@ export async function POST(request: Request) {
   const supabase = createServiceClient()
   if (!supabase) return NextResponse.json({ error: 'Serviço não configurado.' }, { status: 503 })
 
+  // Processa a tomada humana antes de qualquer inbound que eventualmente
+  // venha no mesmo lote, garantindo que os engines já enxerguem a trava.
+  for (const item of webhookOperatorMessages(body)) {
+    await processOperatorMessage(supabase, item.phoneNumberId, item.message)
+  }
   for (const item of webhookMessages(body)) {
     await processMessage(supabase, item.phoneNumberId, item.message)
   }

@@ -599,6 +599,13 @@ export async function processReceptionistInbound(params: {
     }
   }
 
+  // A pessoa pode assumir a conversa enquanto a IA ainda está preparando a
+  // resposta. Revalidar imediatamente antes de persistir/enviar fecha essa
+  // corrida e impede a REC de falar por cima do operador humano.
+  if (await isHumanInterventionActive(supabase, { unitId: unit.id, contactId: customer.id })) {
+    return failed
+  }
+
   // Grava a linha outbound ANTES de enviar (não depois): a Evolution API
   // pode entregar o eco do próprio envio pelo webhook quase no mesmo
   // instante em que despacha a mensagem, antes mesmo da nossa chamada
@@ -1039,6 +1046,10 @@ export async function processReceptionistProspectInbound(params: {
     } else {
       attachmentPayload = { title: chosenAttachment.title, url: chosenAttachment.file_url, fileName: chosenAttachment.file_name }
     }
+  }
+
+  if (await isHumanInterventionActive(supabase, { unitId: unit.id, contactId: lead.id })) {
+    return failed
   }
 
   // Grava a linha outbound ANTES de enviar — mesma razão do comentário em
